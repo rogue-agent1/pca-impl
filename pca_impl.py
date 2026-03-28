@@ -1,35 +1,58 @@
 #!/usr/bin/env python3
-"""pca_impl - Principal Component Analysis from scratch."""
-import sys,math
-def mean_vec(data):
-    n=len(data);d=len(data[0]);return[sum(row[j] for row in data)/n for j in range(d)]
+"""Principal Component Analysis — zero-dep implementation."""
+import sys, math
+
+def mean(v): return sum(v)/len(v)
+def sub(a,b): return [x-y for x,y in zip(a,b)]
+def dot(a,b): return sum(x*y for x,y in zip(a,b))
+def scale(s,v): return [s*x for x in v]
+def norm(v): return math.sqrt(dot(v,v))
+def normalize(v):
+    n=norm(v)
+    return [x/n for x in v] if n>0 else v
+
 def center(data):
-    m=mean_vec(data);return[[row[j]-m[j] for j in range(len(m))] for row in data]
+    n=len(data); d=len(data[0])
+    mu=[mean([r[i] for r in data]) for i in range(d)]
+    return [[r[i]-mu[i] for i in range(d)] for r in data], mu
+
 def cov_matrix(data):
-    n=len(data);d=len(data[0]);C=[[0]*d for _ in range(d)]
+    n=len(data); d=len(data[0])
+    C=[[0]*d for _ in range(d)]
     for i in range(d):
-        for j in range(d):C[i][j]=sum(data[k][i]*data[k][j] for k in range(n))/(n-1)
+        for j in range(i,d):
+            s=sum(data[k][i]*data[k][j] for k in range(n))/(n-1)
+            C[i][j]=C[j][i]=s
     return C
-def power_iteration(A,num_iter=100):
-    n=len(A);v=[1/math.sqrt(n)]*n
-    for _ in range(num_iter):
-        Av=[sum(A[i][j]*v[j] for j in range(n)) for i in range(n)]
-        norm=math.sqrt(sum(x**2 for x in Av));v=[x/norm for x in Av]
-    eigenval=sum(v[i]*sum(A[i][j]*v[j] for j in range(n)) for i in range(n))
-    return eigenval,v
-def pca(data,n_components=2):
-    centered=center(data);C=cov_matrix(centered);components=[];d=len(C)
-    for _ in range(min(n_components,d)):
-        val,vec=power_iteration(C)
-        components.append({"eigenvalue":round(val,4),"eigenvector":[round(v,4) for v in vec]})
-        for i in range(d):
-            for j in range(d):C[i][j]-=val*vec[i]*vec[j]
-    return components
+
+def power_iteration(M, iters=200):
+    d=len(M); v=[1.0/math.sqrt(d)]*d
+    for _ in range(iters):
+        mv=[sum(M[i][j]*v[j] for j in range(d)) for i in range(d)]
+        v=normalize(mv)
+    ev=dot([sum(M[i][j]*v[j] for j in range(d)) for i in range(d)],v)
+    return ev,v
+
+def deflate(M,ev,vec):
+    d=len(M)
+    return [[M[i][j]-ev*vec[i]*vec[j] for j in range(d)] for i in range(d)]
+
+def pca(data, k=2):
+    centered, mu = center(data)
+    C = cov_matrix(centered)
+    components=[]; eigenvalues=[]
+    for _ in range(min(k,len(C))):
+        ev,vec = power_iteration(C)
+        eigenvalues.append(ev); components.append(vec)
+        C = deflate(C, ev, vec)
+    projected = [[dot(row, comp) for comp in components] for row in centered]
+    return projected, components, eigenvalues
+
 if __name__=="__main__":
-    import random;random.seed(42)
-    data=[[random.gauss(0,1),random.gauss(0,1)+random.gauss(0,0.5)] for _ in range(100)]
-    result=pca(data,2)
-    for i,comp in enumerate(result):
-        print(f"PC{i+1}: eigenvalue={comp['eigenvalue']}, direction={comp['eigenvector']}")
-    total=sum(c["eigenvalue"] for c in result)
-    for i,c in enumerate(result):print(f"  PC{i+1} explains {c['eigenvalue']/total*100:.1f}% of variance")
+    data=[[2.5,2.4],[0.5,0.7],[2.2,2.9],[1.9,2.2],[3.1,3.0],[2.3,2.7],[2,1.6],[1,1.1],[1.5,1.6],[1.1,0.9]]
+    proj,comps,evals=pca(data,2)
+    print("Eigenvalues:",["%.4f"%e for e in evals])
+    print("Components:"); [print(["%.4f"%x for x in c]) for c in comps]
+    print("Projected (first 5):"); [print(["%.4f"%x for x in p]) for p in proj[:5]]
+    var_ratio=[e/sum(evals) for e in evals]
+    print("Variance explained:",["%.1f%%"%(100*v) for v in var_ratio])
